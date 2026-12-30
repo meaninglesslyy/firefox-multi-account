@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>多号容器</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="app">
+    <header class="header">
+      <div class="brand">
+        <img class="brand-icon" src="../icons/icon-48.png" width="36" height="36" alt="">
+        <div class="brand-text">
+          <h1>多号容器</h1>
+          <p id="siteName">正在读取当前页面…</p>
+        </div>
+        <button id="settingsButton" class="icon-button" type="button" title="设置" aria-label="设置">⚙</button>
+      </div>
+      <p id="siteSub" class="site-sub"></p>
+    </header>
+
+    <div id="notice" class="notice" hidden></div>
+
+    <main class="main">
+      <section class="section" id="listSection">
+        <div class="section-head">
+          <span>本站账号</span>
+          <span id="count" class="count">0</span>
+        </div>
+        <ul id="profileList" class="profile-list" aria-live="polite"></ul>
+        <div id="empty" class="empty" hidden>
+          <div class="empty-mark" aria-hidden="true">
+            <span></span><span></span>
+          </div>
+          <p class="empty-title">还没有账号容器</p>
+          <p class="empty-desc">每个账号拥有独立 Cookie，可在不同标签页同时登录。</p>
+        </div>
+      </section>
+
+      <section class="section create-section">
+        <button id="createToggle" class="create-toggle" type="button">
+          <span class="plus">＋</span> 新建账号
+        </button>
+        <form id="createForm" class="create-form" hidden>
+          <label class="field-label" for="nameInput">账号名称</label>
+          <input id="nameInput" class="text-input" type="text" maxlength="24"
+                 placeholder="例如：工作号 / 小号" autocomplete="off">
+          <div class="field-label">容器颜色</div>
+          <div id="colorPicker" class="color-picker" role="radiogroup" aria-label="容器颜色"></div>
+          <p id="createError" class="form-error" hidden></p>
+          <div class="form-actions">
+            <button id="createCancel" class="button ghost" type="button">取消</button>
+            <button id="createSubmit" class="button primary" type="submit">创建并打开</button>
+          </div>
+        </form>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <div class="footer-row">
+        <label class="switch-row">
+          <input id="panelToggle" type="checkbox">
+          <span class="switch" aria-hidden="true"></span>
+          <span>网页右上角悬浮面板</span>
+        </label>
+        <button id="detachButton" class="text-button" type="button" title="在独立标签页中打开管理面板">独立窗口</button>
+      </div>
+      <p class="privacy">Cookie 由 Firefox 容器隔离，账号数据仅保存在本机。</p>
+    </footer>
+  </div>
+
+  <div id="toast" class="toast" hidden role="status"></div>
+
+  <script src="../shared.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

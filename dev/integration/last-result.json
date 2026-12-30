@@ -1,0 +1,18 @@
+{
+  "ok": true,
+  "steps": [
+    "PASS 两个账号获得不同的 cookieStoreId",
+    "PASS 容器 A 读到账号 A 的 Cookie",
+    "PASS 容器 B 读到账号 B 的 Cookie",
+    "PASS 标签页 A 使用容器 A",
+    "PASS 标签页 B 使用容器 B",
+    "PASS 两个标签页的 Cookie 存储彼此独立",
+    "PASS 状态中列出同一站点的两个账号",
+    "PASS 正确识别当前标签页的容器",
+    "PASS 重命名账号成功",
+    "PASS 修复后的新容器不再保留旧登录状态（符合预期）",
+    "PASS 删除账号后其容器 Cookie 被清除",
+    "PASS 删除后只剩一个账号",
+    "PASS 清理完成，测试账号已全部删除"
+  ]
+}

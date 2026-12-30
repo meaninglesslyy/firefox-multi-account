@@ -51,39 +51,6 @@
 
 ---
 
-## 安装
-
-### 方式一：临时加载（开发 / 自用试用）
-
-1. 打开 Firefox，地址栏输入 `about:debugging#/runtime/this-firefox`；
-2. 点击「临时载入附加组件…」；
-3. 选择本项目的 `extension/manifest.json`；
-4. 工具栏出现紫色「多」图标即安装成功。
-
-注意：临时附加组件在 **Firefox 重启后会消失**，需要重新加载。适合开发调试。
-
-### 方式二：打包后签名安装（长期使用）
-
-```bash
-python scripts/build.py
-```
-
-会在 `dist/` 生成：
-
-- `multi-account-container-0.1.0.zip`（提交签名用）
-- `multi-account-container-0.1.0.xpi`
-- `multi-account-container.xpi`（稳定文件名）
-
-正式安装需要签名：
-
-1. 在 [Mozilla Add-ons Developer Hub](https://addons.mozilla.org/developers/) 注册开发者账号；
-2. 提交 `dist/multi-account-container-0.1.0.zip`，选择 **self-distribution / unlisted**；
-3. 签名完成后下载 `.xpi`，在 Firefox 中打开安装。
-
-Firefox 正式版默认只安装已签名扩展。Developer Edition / Nightly 可通过 `xpinstall.signatures.required=false` 加载未签名包，但不建议日常这样使用。
-
----
-
 ## 使用
 
 1. 打开要登录的网站（必须是 `http://` 或 `https://` 页面）；

@@ -35,6 +35,8 @@
 - 自动识别当前标签页属于哪个账号，并显示「当前」标记；
 - 打开账号时优先复用该容器里已存在的同站点标签页，避免标签页爆炸；
 - 容器被用户在 Firefox 中误删后，可一键重建（会得到空容器，需要重新登录）；
+- 独立的设置页：悬浮面板开关、数据备份、版本与隐私说明；
+- 账号元数据导入 / 导出（本扩展专用 JSON 格式），可在同一安装内复用容器并保留登录；
 - 全部账号元数据只保存在本机 `storage.local`；
 - 中文界面，自动适配浅色 / 深色主题。
 
@@ -45,9 +47,42 @@
 - 当前站点与账号数量；
 - 账号列表（颜色圆点、当前标记、容器丢失提示）；
 - 新建账号表单（名称 + 容器颜色）；
-- 网页悬浮面板开关。
+- 齿轮按钮进入设置页：悬浮面板开关、导出 / 导入账号备份、关于。
 
 网页内是一个可折叠的悬浮球，点开后是账号列表与「新建 / 管理」入口。
+
+---
+
+## 安装
+
+### 方式一：临时加载（开发 / 自用试用）
+
+1. 打开 Firefox，地址栏输入 `about:debugging#/runtime/this-firefox`；
+2. 点击「临时载入附加组件…」；
+3. 选择本项目的 `extension/manifest.json`；
+4. 工具栏出现紫色「多」图标即安装成功。
+
+注意：临时附加组件在 **Firefox 重启后会消失**，需要重新加载。适合开发调试。
+
+### 方式二：打包后签名安装（长期使用）
+
+```bash
+python scripts/build.py
+```
+
+会在 `dist/` 生成：
+
+- `multi-account-container-0.2.0.zip`（提交签名用）
+- `multi-account-container-0.2.0.xpi`
+- `multi-account-container.xpi`（稳定文件名）
+
+正式安装需要签名：
+
+1. 在 [Mozilla Add-ons Developer Hub](https://addons.mozilla.org/developers/) 注册开发者账号；
+2. 提交 `dist/multi-account-container-0.2.0.zip`，选择 **self-distribution / unlisted**；
+3. 签名完成后下载 `.xpi`，在 Firefox 中打开安装。
+
+Firefox 正式版默认只安装已签名扩展。Developer Edition / Nightly 可通过 `xpinstall.signatures.required=false` 加载未签名包，但不建议日常这样使用。
 
 ---
 
@@ -96,7 +131,7 @@
 - 容器隔离的是 Cookie / 站点存储，**不隔离 IP、浏览器指纹、密码管理器自动填充**。
 - 不复制已有登录状态：新账号需要在其容器里重新登录一次；本扩展不读取或导出 Cookie。
 - 站点归并采用“近似 eTLD+1”规则（内置常见多段后缀，如 `com.cn`、`co.uk`），不是完整 Public Suffix List。极少数域名可能归并错误。
-- 删除账号不可恢复；没有导入 / 导出、云同步功能。
+- 删除账号不可恢复；导入 / 导出只包含账号元数据，不包含 Cookie，也没有云同步。
 - 某些网站的跨域登录、OAuth 弹窗或第三方支付流程可能对容器敏感；如遇异常，先在对应容器标签页内完成登录再跳转。
 - 本项目与 Mozilla 官方 Multi-Account Containers 无隶属关系，也不共享代码。
 
@@ -117,6 +152,7 @@ firefox-multi-account/
 │  ├─ build.py                # 打包 zip / xpi
 │  ├─ generate_icons.py       # 生成图标
 │  ├─ test-core.js            # 核心纯函数测试
+│  ├─ test-popup-ui.js        # 设置页与备份 UI 的 DOM 测试
 │  └─ integration-test.js     # 真实 Firefox 集成测试
 ├─ docs/
 │  ├─ research.md             # 相似开源项目调研与选型
@@ -150,8 +186,12 @@ python scripts/generate_icons.py
 # 纯函数测试（30 项断言）
 node scripts/test-core.js
 
+# 弹窗设置页 / 备份 UI 测试
+npm install --no-save --prefix .tools jsdom
+node scripts/test-popup-ui.js
+
 # Mozilla 官方 lint
-npm install --no-save --prefix .tools web-ext@8
+npm install --no-save --prefix .tools web-ext@8 jsdom
 ./.tools/node_modules/.bin/web-ext lint --source-dir extension
 
 # 真实 Firefox 集成测试（会启动一个临时 Firefox，自动清理测试容器）
@@ -165,7 +205,8 @@ python scripts/build.py
 
 - `web-ext lint`：0 errors / 0 notices / 0 warnings；
 - `test-core.js`：30 项断言通过；
-- `integration-test.js`：在 Firefox 162 中真实创建容器、写入 Cookie、打开双容器标签页，13 项断言全部通过（详见 `dev/integration/last-result.json`）。
+- `test-popup-ui.js`：设置按钮、悬浮面板开关、导出下载、导入预览与确认全部通过；
+- `integration-test.js`：在 Firefox 162 中真实创建容器、写入 Cookie、打开双容器标签页，26 项断言全部通过（详见 `dev/integration/last-result.json`）。
 
 集成测试覆盖：
 
@@ -174,6 +215,9 @@ python scripts/build.py
 - 两个标签页使用不同 Cookie 存储；
 - 状态列表与当前容器识别正确；
 - 改名、容器丢失修复、删除账号后 Cookie 清除；
+- 导出备份不包含 Cookie 值；
+- 同一安装导入复用容器并保留登录 Cookie；
+- 重复导入跳过已有账号；不同安装导入创建空容器；
 - 测试结束自动清理容器与标签页。
 
 ---

@@ -98,6 +98,60 @@ const testBackground = String.raw`
     const remaining = (await readProfiles()).filter((item) => item.siteKey === "127.0.0.1");
     assert(remaining.length === 1, "删除后只剩一个账号");
 
+    // 导出后再导入：同一安装应复用原容器，登录 Cookie 保留
+    const backup = await exportData();
+    assert(backup.ok && backup.data.format === "duohao-container-backup", "导出格式正确");
+    assert(backup.data.profiles.length === 1, "导出包含当前账号");
+    assert(typeof backup.data.installId === "string" && backup.data.installId.length > 0, "导出包含安装标识");
+    assert(!JSON.stringify(backup.data).includes("account-B"), "导出文件不包含 Cookie 值");
+
+    const beforeImport = await readProfiles();
+    await writeProfiles(beforeImport.filter((item) => item.id !== b.profile.id));
+    const imported = await importData(
+      { data: backup.data },
+      { id: tabB.id, url: site + "b", cookieStoreId: b.profile.cookieStoreId, incognito: false }
+    );
+    assert(imported.ok, "导入返回成功");
+    assert(imported.summary.imported === 1, "导入恢复一个账号");
+    assert(imported.summary.containersReused === 1, "同安装导入复用原容器");
+    assert(imported.summary.containersCreated === 0, "同安装导入不创建新容器");
+
+    const restoredB = (await readProfiles()).find((item) => item.id === b.profile.id);
+    const restoredCookie = await browser.cookies.get({
+      url: site,
+      name: "session",
+      storeId: restoredB.cookieStoreId,
+    });
+    assert(restoredCookie?.value === "account-B", "导入复用容器后登录 Cookie 仍在");
+
+    // 再次导入同一备份应跳过，避免重复账号
+    const duplicate = await importData(
+      { data: backup.data },
+      { id: tabB.id, url: site + "b", cookieStoreId: b.profile.cookieStoreId, incognito: false }
+    );
+    assert(duplicate.summary.imported === 0 && duplicate.summary.skipped === 1, "重复导入会跳过已有账号");
+
+    // 不同安装导入：不能附到现有容器，应创建空容器
+    const foreign = JSON.parse(JSON.stringify(backup.data));
+    foreign.installId = "another-install-id";
+    foreign.profiles[0].id = "foreign-profile-id";
+    foreign.profiles[0].name = "外来导入号";
+    const foreignResult = await importData(
+      { data: foreign },
+      { id: tabB.id, url: site + "b", cookieStoreId: b.profile.cookieStoreId, incognito: false }
+    );
+    assert(foreignResult.summary.containersCreated === 1, "不同安装导入创建新容器");
+    const foreignProfile = (await readProfiles()).find((item) => item.id === "foreign-profile-id");
+    assert(foreignProfile.cookieStoreId !== b.profile.cookieStoreId, "不同安装不会附到现有容器");
+    const foreignCookie = await browser.cookies.get({
+      url: site,
+      name: "session",
+      storeId: foreignProfile.cookieStoreId,
+    });
+    assert(!foreignCookie, "不同安装导入得到空容器");
+    containers.push(foreignProfile.cookieStoreId);
+    await deleteProfile({ profileId: foreignProfile.id });
+
     await deleteProfile({ profileId: b.profile.id });
     const finalProfiles = (await readProfiles()).filter((item) => item.siteKey === "127.0.0.1");
     assert(finalProfiles.length === 0, "清理完成，测试账号已全部删除");

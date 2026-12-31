@@ -27,6 +27,17 @@
     panelToggle: document.getElementById("panelToggle"),
     settingsButton: document.getElementById("settingsButton"),
     detachButton: document.getElementById("detachButton"),
+    settingsView: document.getElementById("settingsView"),
+    settingsBack: document.getElementById("settingsBack"),
+    exportButton: document.getElementById("exportButton"),
+    importButton: document.getElementById("importButton"),
+    importFile: document.getElementById("importFile"),
+    importPreview: document.getElementById("importPreview"),
+    importPreviewText: document.getElementById("importPreviewText"),
+    importConfirm: document.getElementById("importConfirm"),
+    importCancel: document.getElementById("importCancel"),
+    backupStatus: document.getElementById("backupStatus"),
+    versionLabel: document.getElementById("versionLabel"),
     toast: document.getElementById("toast"),
   };
 
@@ -37,6 +48,7 @@
   let selectedColor = "purple";
   let toastTimer = null;
   let busy = false;
+  let pendingImport = null;
 
   const COLOR_ORDER = ["purple", "blue", "turquoise", "green", "yellow", "orange", "red", "pink"];
 
@@ -71,6 +83,38 @@
   function setCreateError(text) {
     els.createError.hidden = !text;
     els.createError.textContent = text || "";
+  }
+
+  function setBackupStatus(text, tone = "") {
+    els.backupStatus.hidden = !text;
+    els.backupStatus.textContent = text || "";
+    els.backupStatus.className = `settings-status ${tone}`.trim();
+  }
+
+  function resetImportPreview() {
+    pendingImport = null;
+    els.importPreview.hidden = true;
+    els.importPreviewText.textContent = "";
+    els.importConfirm.disabled = false;
+    els.importConfirm.textContent = "确认导入";
+  }
+
+  function openSettings() {
+    els.settingsView.hidden = false;
+    document.body.classList.add("settings-open");
+    els.settingsBack.focus();
+  }
+
+  function closeSettings() {
+    els.settingsView.hidden = true;
+    document.body.classList.remove("settings-open");
+    els.settingsButton.focus();
+  }
+
+  function backupFileName() {
+    const now = new Date();
+    const pad = (value) => String(value).padStart(2, "0");
+    return `duohao-backup-${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}.json`;
   }
 
   function blockedReason() {
@@ -385,6 +429,124 @@
     }
   }
 
+  async function exportBackup() {
+    if (busy) return;
+    busy = true;
+    els.exportButton.disabled = true;
+    els.importButton.disabled = true;
+    setBackupStatus("正在生成备份…");
+
+    try {
+      const response = await send("exportData");
+      if (!response?.ok) throw new Error(response?.error || "导出失败。");
+
+      const blob = new Blob([JSON.stringify(response.data, null, 2)], {
+        type: "application/json",
+      });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = backupFileName();
+      link.style.display = "none";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+
+      const count = response.data?.profiles?.length || 0;
+      setBackupStatus(`已导出 ${count} 个账号的元数据，文件不包含 Cookie。`, "success");
+      toast("备份已导出");
+    } catch (error) {
+      setBackupStatus(error.message || String(error), "error");
+    } finally {
+      busy = false;
+      els.exportButton.disabled = false;
+      els.importButton.disabled = false;
+    }
+  }
+
+  async function handleImportFile(event) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+
+    resetImportPreview();
+    setBackupStatus("");
+
+    if (file.size > 2 * 1024 * 1024) {
+      setBackupStatus("备份文件超过 2 MB，无法导入。", "error");
+      return;
+    }
+
+    try {
+      const raw = JSON.parse(await file.text());
+      if (!raw || raw.format !== "duohao-container-backup") {
+        throw new Error("这不是多号容器的备份文件。");
+      }
+      if (raw.version !== 1) {
+        throw new Error("备份文件版本不受支持。");
+      }
+      if (!Array.isArray(raw.profiles)) {
+        throw new Error("备份文件缺少账号列表。");
+      }
+      if (raw.profiles.length > 200) {
+        throw new Error("单次最多导入 200 个账号。");
+      }
+
+      pendingImport = raw;
+      const exportedAt = raw.exportedAt ? new Date(raw.exportedAt) : null;
+      const dateText =
+        exportedAt && !Number.isNaN(exportedAt.getTime())
+          ? exportedAt.toLocaleString("zh-CN")
+          : "未知时间";
+      const installText = raw.installId
+        ? "同一浏览器安装会复用原容器并保留登录；换安装会创建空容器。"
+        : "备份缺少安装标识，将创建空容器。";
+
+      els.importPreviewText.textContent =
+        `备份包含 ${raw.profiles.length} 个账号，导出时间：${dateText}。` +
+        `${installText}导入只新增账号，不会删除现有账号。`;
+      els.importPreview.hidden = false;
+      els.importConfirm.focus();
+    } catch (error) {
+      setBackupStatus(`无法读取备份：${error.message || String(error)}`, "error");
+    }
+  }
+
+  async function confirmImport() {
+    if (!pendingImport || busy) return;
+
+    busy = true;
+    els.importConfirm.disabled = true;
+    els.importConfirm.textContent = "导入中…";
+
+    try {
+      const response = await send("importData", { data: pendingImport });
+      if (!response?.ok) throw new Error(response?.error || "导入失败。");
+
+      if (response.state) state = response.state;
+      resetImportPreview();
+      render();
+
+      const summary = response.summary;
+      let message = `已导入 ${summary.imported} 个账号`;
+      if (summary.skipped) message += `，跳过 ${summary.skipped} 个`;
+      if (summary.containersCreated) {
+        message += `；新建 ${summary.containersCreated} 个空容器，这些账号需要重新登录`;
+      } else if (summary.containersReused) {
+        message += `；复用 ${summary.containersReused} 个已有容器，登录状态保留`;
+      }
+      setBackupStatus(`${message}。`, summary.imported ? "success" : "warning");
+      toast("导入完成");
+    } catch (error) {
+      setBackupStatus(error.message || String(error), "error");
+    } finally {
+      busy = false;
+      els.importConfirm.disabled = false;
+      els.importConfirm.textContent = "确认导入";
+    }
+  }
+
   function buildColorPicker() {
     for (const color of COLOR_ORDER) {
       const swatch = el("button", "swatch");
@@ -437,8 +599,21 @@
   });
 
   els.settingsButton.addEventListener("click", () => {
-    els.panelToggle.focus();
-    els.panelToggle.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    resetImportPreview();
+    setBackupStatus("");
+    openSettings();
+  });
+
+  els.settingsBack.addEventListener("click", closeSettings);
+  els.exportButton.addEventListener("click", exportBackup);
+  els.importButton.addEventListener("click", () => {
+    if (!busy) els.importFile.click();
+  });
+  els.importFile.addEventListener("change", handleImportFile);
+  els.importConfirm.addEventListener("click", confirmImport);
+  els.importCancel.addEventListener("click", () => {
+    resetImportPreview();
+    setBackupStatus("");
   });
 
   els.detachButton.addEventListener("click", async () => {
@@ -456,6 +631,7 @@
     }
   });
 
+  els.versionLabel.textContent = browser.runtime.getManifest().version;
   buildColorPicker();
   loadState().catch((error) => {
     els.siteName.textContent = "读取失败";

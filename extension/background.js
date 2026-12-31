@@ -17,7 +17,11 @@ const {
 
 const PROFILES_KEY = "mac.profiles.v1";
 const SETTINGS_KEY = "mac.settings.v1";
+const INSTALL_KEY = "mac.install.v1";
 const CONTAINER_PREFIX = "多号·";
+const BACKUP_FORMAT = "duohao-container-backup";
+const BACKUP_VERSION = 1;
+const MAX_IMPORT_PROFILES = 200;
 
 /* ---------------- 存储 ---------------- */
 
@@ -51,6 +55,223 @@ async function readSettings() {
 
 async function writeSettings(settings) {
   await browser.storage.local.set({ [SETTINGS_KEY]: settings });
+}
+
+async function getInstallId() {
+  const data = await browser.storage.local.get(INSTALL_KEY);
+  const existing = data[INSTALL_KEY];
+  if (typeof existing === "string" && existing.length > 0) return existing;
+  const id = makeId();
+  await browser.storage.local.set({ [INSTALL_KEY]: id });
+  return id;
+}
+
+/* ---------------- 导入 / 导出 ---------------- */
+
+function isValidSiteKey(value) {
+  if (typeof value !== "string" || !value || value.length > 253) return false;
+  return siteKeyFromUrl(`https://${value}/`) === value;
+}
+
+function backupStartUrl(rawUrl, siteKey) {
+  const safe = safeHttpUrl(rawUrl);
+  if (!safe || siteKeyFromUrl(safe) !== siteKey) return `https://${siteKey}/`;
+  try {
+    const url = new URL(safe);
+    // 备份不需要保留查询参数和 hash，避免把可能含令牌的 URL 带进文件。
+    url.search = "";
+    url.hash = "";
+    return url.href;
+  } catch {
+    return `https://${siteKey}/`;
+  }
+}
+
+function normalizeImportedProfile(raw) {
+  if (!raw || typeof raw !== "object") return null;
+
+  const name = sanitizeName(raw.name);
+  if (!name) return null;
+
+  const siteKey = typeof raw.siteKey === "string" ? raw.siteKey.trim().toLowerCase() : "";
+  if (!isValidSiteKey(siteKey)) return null;
+
+  const color = normalizeColor(raw.color);
+  const icon = normalizeIcon(raw.icon);
+  const createdAt =
+    Number.isFinite(raw.createdAt) && raw.createdAt > 0 ? raw.createdAt : Date.now();
+  const lastOpenedAt =
+    Number.isFinite(raw.lastOpenedAt) && raw.lastOpenedAt > 0 ? raw.lastOpenedAt : 0;
+  const id =
+    typeof raw.id === "string" && raw.id.length > 0 && raw.id.length <= 120
+      ? raw.id
+      : makeId();
+  const cookieStoreId =
+    typeof raw.cookieStoreId === "string" && raw.cookieStoreId.length <= 120
+      ? raw.cookieStoreId
+      : "";
+
+  return {
+    id,
+    name,
+    siteKey,
+    color,
+    icon,
+    cookieStoreId,
+    startUrl: backupStartUrl(raw.startUrl, siteKey),
+    createdAt,
+    lastOpenedAt,
+  };
+}
+
+async function exportData() {
+  const [profiles, settings, installId] = await Promise.all([
+    readProfiles(),
+    readSettings(),
+    getInstallId(),
+  ]);
+
+  return {
+    ok: true,
+    data: {
+      format: BACKUP_FORMAT,
+      version: BACKUP_VERSION,
+      appVersion: browser.runtime.getManifest().version,
+      exportedAt: new Date().toISOString(),
+      installId,
+      settings: {
+        panelEnabled: Boolean(settings.panelEnabled),
+      },
+      profiles: profiles.map((profile) => ({
+        id: profile.id,
+        name: profile.name,
+        siteKey: profile.siteKey,
+        color: normalizeColor(profile.color),
+        icon: normalizeIcon(profile.icon),
+        cookieStoreId: profile.cookieStoreId,
+        startUrl: backupStartUrl(profile.startUrl, profile.siteKey),
+        createdAt: profile.createdAt || 0,
+        lastOpenedAt: profile.lastOpenedAt || 0,
+      })),
+    },
+  };
+}
+
+async function importData(message, tab) {
+  const payload = message?.data;
+
+  if (!payload || payload.format !== BACKUP_FORMAT) {
+    throw new Error("这不是多号容器的备份文件。");
+  }
+  if (payload.version !== BACKUP_VERSION) {
+    throw new Error("备份文件版本不受支持，请升级扩展后再试。");
+  }
+  if (!Array.isArray(payload.profiles)) {
+    throw new Error("备份文件缺少账号列表。");
+  }
+  if (payload.profiles.length > MAX_IMPORT_PROFILES) {
+    throw new Error(`单次最多导入 ${MAX_IMPORT_PROFILES} 个账号。`);
+  }
+
+  if (payload.profiles.length > 0) {
+    await ensureContainerApi();
+  }
+
+  const currentInstallId = await getInstallId();
+  const sameInstall =
+    typeof payload.installId === "string" && payload.installId === currentInstallId;
+
+  const profiles = await readProfiles();
+  const containers = await listContainers();
+  const aliveStores = new Set(containers.map((item) => item.cookieStoreId));
+  const usedStores = new Set(profiles.map((item) => item.cookieStoreId));
+  const existingIds = new Set(profiles.map((item) => item.id));
+
+  let imported = 0;
+  let skipped = 0;
+  let containersCreated = 0;
+  let containersReused = 0;
+
+  for (const raw of payload.profiles) {
+    const item = normalizeImportedProfile(raw);
+    if (!item) {
+      skipped += 1;
+      continue;
+    }
+    if (existingIds.has(item.id)) {
+      skipped += 1;
+      continue;
+    }
+
+    let cookieStoreId = "";
+
+    // 同一个浏览器安装内：复用原容器，登录状态得以保留。
+    if (
+      sameInstall &&
+      item.cookieStoreId &&
+      aliveStores.has(item.cookieStoreId) &&
+      !usedStores.has(item.cookieStoreId)
+    ) {
+      cookieStoreId = item.cookieStoreId;
+      containersReused += 1;
+    }
+
+    // 新安装、容器被删或容器已被别的账号占用：创建空容器，需要重新登录。
+    if (!cookieStoreId) {
+      try {
+        const identity = await browser.contextualIdentities.create({
+          name: containerLabel(item.name, item.siteKey),
+          color: item.color,
+          icon: item.icon,
+        });
+        cookieStoreId = identity.cookieStoreId;
+        containersCreated += 1;
+      } catch (error) {
+        console.warn("[多号容器] 导入时创建容器失败：", error);
+        skipped += 1;
+        continue;
+      }
+    }
+
+    profiles.push({
+      id: item.id,
+      name: item.name,
+      siteKey: item.siteKey,
+      color: item.color,
+      icon: item.icon,
+      cookieStoreId,
+      startUrl: item.startUrl,
+      createdAt: item.createdAt,
+      lastOpenedAt: item.lastOpenedAt,
+      importedAt: Date.now(),
+    });
+
+    existingIds.add(item.id);
+    usedStores.add(cookieStoreId);
+    imported += 1;
+  }
+
+  if (payload.settings && typeof payload.settings.panelEnabled === "boolean") {
+    const settings = await readSettings();
+    settings.panelEnabled = payload.settings.panelEnabled;
+    await writeSettings(settings);
+  }
+
+  await writeProfiles(profiles);
+  await broadcastRefresh();
+
+  return {
+    ok: true,
+    summary: {
+      imported,
+      skipped,
+      containersCreated,
+      containersReused,
+      needsLogin: containersCreated,
+      total: payload.profiles.length,
+    },
+    state: await buildState(tab),
+  };
 }
 
 /* ---------------- 容器 ---------------- */
@@ -400,6 +621,12 @@ async function handleMessage(message, sender) {
 
     case "updateSettings":
       return updateSettings(message);
+
+    case "exportData":
+      return exportData();
+
+    case "importData":
+      return importData(message, tab);
 
     case "openManager":
       return openManager(message, sender);

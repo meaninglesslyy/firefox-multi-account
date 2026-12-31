@@ -59,15 +59,62 @@
 
     <footer class="footer">
       <div class="footer-row">
-        <label class="switch-row">
-          <input id="panelToggle" type="checkbox">
-          <span class="switch" aria-hidden="true"></span>
-          <span>网页右上角悬浮面板</span>
-        </label>
+        <p class="privacy">Cookie 由 Firefox 容器隔离，账号数据仅保存在本机。</p>
         <button id="detachButton" class="text-button" type="button" title="在独立标签页中打开管理面板">独立窗口</button>
       </div>
-      <p class="privacy">Cookie 由 Firefox 容器隔离，账号数据仅保存在本机。</p>
     </footer>
+
+    <section id="settingsView" class="settings-view" hidden>
+      <header class="settings-head">
+        <button id="settingsBack" class="icon-button" type="button" aria-label="返回">←</button>
+        <div class="settings-head-text">
+          <h2>设置</h2>
+          <p>备份、悬浮面板与关于</p>
+        </div>
+      </header>
+
+      <div class="settings-body">
+        <section class="settings-card">
+          <div class="settings-row">
+            <div class="settings-copy">
+              <div class="settings-label">网页悬浮面板</div>
+              <p class="settings-hint">当前网站已有账号时，在右下角显示「多」按钮。</p>
+            </div>
+            <label class="switch-row">
+              <input id="panelToggle" type="checkbox">
+              <span class="switch" aria-hidden="true"></span>
+            </label>
+          </div>
+        </section>
+
+        <section class="settings-card">
+          <div class="settings-title">数据备份</div>
+          <p class="settings-hint">
+            导出账号名称、站点、颜色和容器对应关系。备份不含 Cookie；
+            导入到新的 Firefox 安装时会创建空容器，需要重新登录。
+          </p>
+          <div class="settings-actions">
+            <button id="exportButton" class="button ghost" type="button">导出备份</button>
+            <button id="importButton" class="button ghost" type="button">导入备份</button>
+          </div>
+          <input id="importFile" type="file" accept="application/json,.json" hidden>
+          <div id="importPreview" class="import-preview" hidden>
+            <p id="importPreviewText" class="import-preview-text"></p>
+            <div class="settings-actions">
+              <button id="importCancel" class="button ghost" type="button">取消</button>
+              <button id="importConfirm" class="button primary" type="button">确认导入</button>
+            </div>
+          </div>
+          <p id="backupStatus" class="settings-status" hidden></p>
+        </section>
+
+        <section class="settings-card">
+          <div class="settings-title">关于</div>
+          <p class="settings-hint">版本 <span id="versionLabel">—</span> · MIT 许可证</p>
+          <p class="settings-hint">不读取、不导出、不上传 Cookie；无网络请求、统计或广告。</p>
+        </section>
+      </div>
+    </section>
   </div>
 
   <div id="toast" class="toast" hidden role="status"></div>

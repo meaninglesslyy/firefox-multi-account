@@ -2,7 +2,7 @@
   "manifest_version": 2,
   "name": "多号容器",
   "short_name": "多号容器",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "用 Firefox 容器为同一网站的多个账号分别保存 Cookie，不同账号可在不同标签页同时登录。",
   "browser_specific_settings": {
     "gecko": {
